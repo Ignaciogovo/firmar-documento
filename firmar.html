@@ -19,9 +19,12 @@
   #panel h2{margin:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ca3af}
   .muted{color:#9ca3af;font-size:12px;margin:0}
   label.check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px}
-  label.file{cursor:pointer;background:#374151;padding:9px 12px;border-radius:8px;text-align:center}
+  label.file{position:relative;cursor:pointer;background:#374151;padding:9px 12px;border-radius:8px;text-align:center}
   label.file:hover{background:#4b5563}
-  input[type=file]{display:none}
+  /* El input va dentro de la etiqueta y solo se oculta visualmente: con
+     display:none no se podía llegar a él con el teclado (Tab + Enter). */
+  label.file:focus-within{background:#4b5563;outline:2px solid #38bdf8;outline-offset:2px}
+  input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
   input[type=checkbox]{width:17px;height:17px;accent-color:#2563eb;margin:0}
   button{cursor:pointer;background:#2563eb;border:0;color:#fff;padding:9px 12px;border-radius:8px;font-size:14px}
   button:hover{background:#1d4ed8}
@@ -72,8 +75,7 @@
   <aside id="panel">
     <section>
       <h2>1 · Escritura o firma</h2>
-      <label class="file" for="escritura">Elegir imagen o foto</label>
-      <input type="file" id="escritura" accept="image/*">
+      <label class="file">Elegir imagen o foto<input type="file" id="escritura" accept="image/*"></label>
       <p class="muted">¿Otra firma? Elige otra imagen y se añadirá como otro recorte.</p>
       <label class="check"><input type="checkbox" id="recortarFondo" checked> Quitar el fondo automáticamente</label>
       <label class="muted" for="ajuste">Ajuste del fondo</label>
@@ -83,13 +85,12 @@
 
     <section>
       <h2>2 · Documento</h2>
-      <label class="file" for="documento">Elegir imagen o PDF</label>
-      <input type="file" id="documento" accept="image/jpeg,image/png,application/pdf,.pdf">
+      <label class="file">Elegir imagen o PDF<input type="file" id="documento" accept="image/jpeg,image/png,application/pdf,.pdf"></label>
       <p id="docInfo" class="muted">JPG, PNG o PDF</p>
       <div class="fila" id="navPaginas" hidden>
-        <button id="paginaPrev" class="small">◀</button>
+        <button id="paginaPrev" class="small" aria-label="Página anterior">◀</button>
         <span id="paginaInfo" class="muted">Página 0 de 0</span>
-        <button id="paginaNext" class="small">▶</button>
+        <button id="paginaNext" class="small" aria-label="Página siguiente">▶</button>
       </div>
     </section>
 
@@ -106,7 +107,7 @@
 
     <section>
       <button id="guardar" disabled>Guardar documento firmado</button>
-      <p id="estado" class="muted">Carga un documento y una firma para empezar.</p>
+      <p id="estado" class="muted" role="status" aria-live="polite">Carga un documento y una firma para empezar.</p>
     </section>
 
     <section id="reportePanel" hidden>
@@ -149,10 +150,13 @@ function tipoDe(bytes) {
   return null;
 }
 
-// Nombre de salida conservando la extensión original.
+// Nombre de salida conservando la extensión original solo si coincide con el
+// tipo real del contenido: un PDF llamado «x.html» no debe guardarse como .html.
 function nombreSalida(d) {
+  const canonica = d.tipo === 'pdf' ? 'pdf' : d.formato === 'JPEG' ? 'jpg' : 'png';
+  const validas = d.tipo === 'pdf' ? ['pdf'] : d.formato === 'JPEG' ? ['jpg', 'jpeg'] : ['png'];
   const m = /\.([a-z0-9]+)$/i.exec(d.nombre || '');
-  const ext = m ? m[1] : d.tipo === 'pdf' ? 'pdf' : d.formato === 'JPEG' ? 'jpg' : 'png';
+  const ext = m && validas.includes(m[1].toLowerCase()) ? m[1] : canonica;
   return (d.nombre || 'documento').replace(/\.[^.]+$/, '') + '_firmado.' + ext;
 }
 
@@ -1074,7 +1078,10 @@ async function cargarPdf(file, bytes) {
       : 'No se pudo leer el PDF (¿está dañado?).');
   }
 
-  const tarea = pdfjsLib.getDocument({ data: bytes.slice() });
+  // isEvalSupported:false es la mitigación documentada de CVE-2024-4367
+  // (ejecución de JS con un PDF manipulado) para pdf.js < 4.2.67; el bundle
+  // de lib/ es 3.11.174. enableScripting:false: no necesitamos el JS del PDF.
+  const tarea = pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableScripting: false });
   const pdfjsDoc = await tarea.promise;
 
   const total = pdfLibDoc.getPageCount();
@@ -1359,6 +1366,9 @@ async function autotest() {
       nombreSalida({ nombre: 'doc.PNG', tipo: 'imagen', formato: 'PNG' }) === 'doc_firmado.PNG');
     check('salida: conserva .pdf',
       nombreSalida({ nombre: 'contrato.pdf', tipo: 'pdf' }) === 'contrato_firmado.pdf');
+    check('salida: extensión que no coincide con el contenido se corrige',
+      nombreSalida({ nombre: 'contrato.html', tipo: 'pdf' }) === 'contrato_firmado.pdf' &&
+      nombreSalida({ nombre: 'foto.pdf', tipo: 'imagen', formato: 'PNG' }) === 'foto_firmado.png');
     const lista = ['a', 'b', 'c'];
     check('quitar capa: el índice queda en la anterior',
       quitarDeLista(lista, 1) === 1 && lista.length === 2 && lista[1] === 'c');
@@ -1473,7 +1483,7 @@ async function autotest() {
     check('PDF: la firma se estampa', !!(xobjects && xobjects.keys().length));
     check('PDF: el archivo crece', bytesFirmado.length > bytesOriginal.length);
 
-    const tarea = pdfjsLib.getDocument({ data: bytesFirmado.slice() });
+    const tarea = pdfjsLib.getDocument({ data: bytesFirmado.slice(), isEvalSupported: false, enableScripting: false });
     const visor = await tarea.promise;
     const vp = (await visor.getPage(1)).getViewport({ scale: 1 });
     check('PDF: pdf.js abre el resultado',
