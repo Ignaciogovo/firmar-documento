@@ -149,10 +149,13 @@ function tipoDe(bytes) {
   return null;
 }
 
-// Nombre de salida conservando la extensión original.
+// Nombre de salida conservando la extensión original solo si coincide con el
+// tipo real del contenido: un PDF llamado «x.html» no debe guardarse como .html.
 function nombreSalida(d) {
+  const canonica = d.tipo === 'pdf' ? 'pdf' : d.formato === 'JPEG' ? 'jpg' : 'png';
+  const validas = d.tipo === 'pdf' ? ['pdf'] : d.formato === 'JPEG' ? ['jpg', 'jpeg'] : ['png'];
   const m = /\.([a-z0-9]+)$/i.exec(d.nombre || '');
-  const ext = m ? m[1] : d.tipo === 'pdf' ? 'pdf' : d.formato === 'JPEG' ? 'jpg' : 'png';
+  const ext = m && validas.includes(m[1].toLowerCase()) ? m[1] : canonica;
   return (d.nombre || 'documento').replace(/\.[^.]+$/, '') + '_firmado.' + ext;
 }
 
@@ -1074,7 +1077,10 @@ async function cargarPdf(file, bytes) {
       : 'No se pudo leer el PDF (¿está dañado?).');
   }
 
-  const tarea = pdfjsLib.getDocument({ data: bytes.slice() });
+  // isEvalSupported:false es la mitigación documentada de CVE-2024-4367
+  // (ejecución de JS con un PDF manipulado) para pdf.js < 4.2.67; el bundle
+  // de lib/ es 3.11.174. enableScripting:false: no necesitamos el JS del PDF.
+  const tarea = pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableScripting: false });
   const pdfjsDoc = await tarea.promise;
 
   const total = pdfLibDoc.getPageCount();
@@ -1359,6 +1365,9 @@ async function autotest() {
       nombreSalida({ nombre: 'doc.PNG', tipo: 'imagen', formato: 'PNG' }) === 'doc_firmado.PNG');
     check('salida: conserva .pdf',
       nombreSalida({ nombre: 'contrato.pdf', tipo: 'pdf' }) === 'contrato_firmado.pdf');
+    check('salida: extensión que no coincide con el contenido se corrige',
+      nombreSalida({ nombre: 'contrato.html', tipo: 'pdf' }) === 'contrato_firmado.pdf' &&
+      nombreSalida({ nombre: 'foto.pdf', tipo: 'imagen', formato: 'PNG' }) === 'foto_firmado.png');
     const lista = ['a', 'b', 'c'];
     check('quitar capa: el índice queda en la anterior',
       quitarDeLista(lista, 1) === 1 && lista.length === 2 && lista[1] === 'c');
@@ -1473,7 +1482,7 @@ async function autotest() {
     check('PDF: la firma se estampa', !!(xobjects && xobjects.keys().length));
     check('PDF: el archivo crece', bytesFirmado.length > bytesOriginal.length);
 
-    const tarea = pdfjsLib.getDocument({ data: bytesFirmado.slice() });
+    const tarea = pdfjsLib.getDocument({ data: bytesFirmado.slice(), isEvalSupported: false, enableScripting: false });
     const visor = await tarea.promise;
     const vp = (await visor.getPage(1)).getViewport({ scale: 1 });
     check('PDF: pdf.js abre el resultado',
