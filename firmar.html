@@ -19,9 +19,12 @@
   #panel h2{margin:0;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ca3af}
   .muted{color:#9ca3af;font-size:12px;margin:0}
   label.check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px}
-  label.file{cursor:pointer;background:#374151;padding:9px 12px;border-radius:8px;text-align:center}
+  label.file{position:relative;cursor:pointer;background:#374151;padding:9px 12px;border-radius:8px;text-align:center}
   label.file:hover{background:#4b5563}
-  input[type=file]{display:none}
+  /* El input va dentro de la etiqueta y solo se oculta visualmente: con
+     display:none no se podía llegar a él con el teclado (Tab + Enter). */
+  label.file:focus-within{background:#4b5563;outline:2px solid #38bdf8;outline-offset:2px}
+  input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
   input[type=checkbox]{width:17px;height:17px;accent-color:#2563eb;margin:0}
   button{cursor:pointer;background:#2563eb;border:0;color:#fff;padding:9px 12px;border-radius:8px;font-size:14px}
   button:hover{background:#1d4ed8}
@@ -72,8 +75,7 @@
   <aside id="panel">
     <section>
       <h2>1 · Escritura o firma</h2>
-      <label class="file" for="escritura">Elegir imagen o foto</label>
-      <input type="file" id="escritura" accept="image/*">
+      <label class="file">Elegir imagen o foto<input type="file" id="escritura" accept="image/*"></label>
       <p class="muted">¿Otra firma? Elige otra imagen y se añadirá como otro recorte.</p>
       <label class="check"><input type="checkbox" id="recortarFondo" checked> Quitar el fondo automáticamente</label>
       <label class="muted" for="ajuste">Ajuste del fondo</label>
@@ -83,13 +85,12 @@
 
     <section>
       <h2>2 · Documento</h2>
-      <label class="file" for="documento">Elegir imagen o PDF</label>
-      <input type="file" id="documento" accept="image/jpeg,image/png,application/pdf,.pdf">
+      <label class="file">Elegir imagen o PDF<input type="file" id="documento" accept="image/jpeg,image/png,application/pdf,.pdf"></label>
       <p id="docInfo" class="muted">JPG, PNG o PDF</p>
       <div class="fila" id="navPaginas" hidden>
-        <button id="paginaPrev" class="small">◀</button>
+        <button id="paginaPrev" class="small" aria-label="Página anterior">◀</button>
         <span id="paginaInfo" class="muted">Página 0 de 0</span>
-        <button id="paginaNext" class="small">▶</button>
+        <button id="paginaNext" class="small" aria-label="Página siguiente">▶</button>
       </div>
     </section>
 
@@ -106,7 +107,7 @@
 
     <section>
       <button id="guardar" disabled>Guardar documento firmado</button>
-      <p id="estado" class="muted">Carga un documento y una firma para empezar.</p>
+      <p id="estado" class="muted" role="status" aria-live="polite">Carga un documento y una firma para empezar.</p>
     </section>
 
     <section id="reportePanel" hidden>
